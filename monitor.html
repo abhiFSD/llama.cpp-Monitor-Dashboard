@@ -258,7 +258,7 @@ async function update(){
   document.getElementById('busyAvg').textContent='busy avg: '+(totalDec>0?(busySlots/totalDec).toFixed(2):'--');
   document.getElementById('deferred').textContent='queued: '+Math.round(deferred);
 
-  let activeCount=0;const grid=document.getElementById('slotsGrid');grid.innerHTML='';const now=Date.now();
+  let activeCount=0,prefillCount=0;const grid=document.getElementById('slotsGrid');grid.innerHTML='';const now=Date.now();
 
   slots.forEach(s=>{
     const active=s.is_processing;if(active)activeCount++;
@@ -268,11 +268,14 @@ async function update(){
     if(!slotData[s.id])slotData[s.id]={prevDecoded:0,prevTime:Date.now(),tps:0,tpsHist:[],reqCount:0,active:false,startTime:0};
     const sd=slotData[s.id];
     const dt=(now-sd.prevTime)/1000;
-    if(active&&dt>0&&decoded>sd.prevDecoded){sd.tps=(decoded-sd.prevDecoded)/dt}
+    const isPrefill=active&&decoded===0;
+    if(isPrefill)prefillCount++;
+    if(active&&!sd.active){sd.startTime=now;sd.active=true;sd.tps=0;sd.prevDecoded=0}
+    if(isPrefill){sd.tps=0}
+    else if(active&&dt>0&&decoded>sd.prevDecoded){sd.tps=(decoded-sd.prevDecoded)/dt}
     else if(!active){sd.tps=0}
-    if(active)totalSlotTps+=sd.tps;
-    sd.tpsHist.push(active?sd.tps:0);if(sd.tpsHist.length>30)sd.tpsHist.shift();
-    if(active&&!sd.active){sd.startTime=now;sd.active=true}
+    if(active&&!isPrefill)totalSlotTps+=sd.tps;
+    sd.tpsHist.push((active&&!isPrefill)?sd.tps:0);if(sd.tpsHist.length>30)sd.tpsHist.shift();
     if(!active&&sd.active){sd.active=false;sd.reqCount++;
       const dur=((now-sd.startTime)/1000).toFixed(1);
       const avg=sd.tpsHist.filter(t=>t>0);const a=avg.length?(avg.reduce((a,b)=>a+b,0)/avg.length).toFixed(1):'--';
@@ -280,9 +283,12 @@ async function update(){
       if(requests.length>20)requests.pop();sd.tpsHist=[]}
     sd.prevDecoded=decoded;sd.prevTime=now;
     const div=document.createElement('div');div.className='slot'+(active?' active':'');
-    const td=active?sd.tps.toFixed(1):'--',tc=active?(sd.tps>40?'g':'o'):'idle';
-    div.innerHTML=`<h3>${active?'🟢':'⚪'} Slot ${s.id} <span class="tag ${active?'tag-gen':'tag-idle'}" style="float:right">${active?'GEN':'IDLE'}</span></h3>
-    <div class="tps-big ${tc}">${td}</div><div class="tps-label">${active?'tok/s (live)':'tok/s'}</div>
+    const preSec=isPrefill?((now-sd.startTime)/1000).toFixed(0)+'s':'';
+    const td=isPrefill?'PREFILL':(active?sd.tps.toFixed(1):'--');
+    const tc=isPrefill?'o':(active?(sd.tps>40?'g':'o'):'idle');
+    const tagTxt=isPrefill?'PREFILL':(active?'GEN':'IDLE');
+    div.innerHTML=`<h3>${isPrefill?'🟡':(active?'🟢':'⚪')} Slot ${s.id} <span class="tag ${active?'tag-gen':'tag-idle'}" style="float:right">${tagTxt}</span></h3>
+    <div class="tps-big ${tc}">${td}</div><div class="tps-label">${isPrefill?('reading prompt ('+preSec+')'):(active?'tok/s (live)':'tok/s')}</div>
     <div class="r"><span>Decoded</span><b>${decoded.toLocaleString()}</b></div>
     <div class="r"><span>Remaining</span><b>${remain.toLocaleString()}</b></div>
     <div class="r"><span>Context</span><b>${(s.n_ctx/1024).toFixed(0)}K</b></div>
@@ -297,7 +303,7 @@ async function update(){
   document.getElementById('activeSlots').textContent=activeCount;
   document.getElementById('slotLabel').textContent='Active / '+(numSlots||slots.length);
   document.getElementById('activeSlots').className='v '+(activeCount>0?'g':'');
-  const displayTps=totalSlotTps>0?totalSlotTps:serverAvgTps;
+  const displayTps=totalSlotTps>0?totalSlotTps:(prefillCount>0?0:serverAvgTps);
   if(displayTps>peakGen)peakGen=displayTps;
   document.getElementById('genTps').textContent=displayTps>0?displayTps.toFixed(1):'--';
   document.getElementById('genTps').className='v '+(displayTps>40?'g':displayTps>15?'o':displayTps>0?'r':'');
