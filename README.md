@@ -3,10 +3,11 @@
 A single-file, real-time monitoring dashboard for [llama.cpp](https://github.com/ggml-org/llama.cpp) server. Zero dependencies — just one HTML file.
 
 ![llama.cpp](https://img.shields.io/badge/llama.cpp-monitor-blue?style=flat-square)
+![CI](https://github.com/abhiFSD/llama.cpp-Monitor-Dashboard/actions/workflows/ci.yml/badge.svg)
 ![Zero Deps](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Single File](https://img.shields.io/badge/single_file-20KB-orange)
 
-> **Built for production use** — monitoring Qwen 3.5 35B on RTX 5080 at 64 tok/s across 4 parallel slots. Works with any llama.cpp model and hardware.
+> I wrote it to watch my own llama-server (Qwen on an RTX 5080, 4 parallel slots). It works with any model and hardware llama.cpp supports.
 
 ![The dashboard with four slots: one reading a prompt, one generating, two idle](docs/screenshot.png)
 
@@ -76,6 +77,8 @@ For GPU, CPU, RAM, and disk metrics, run the included `hw-metrics.py` sidecar:
 pip install flask psutil gputil
 python3 hw-metrics.py --port 8083
 ```
+
+The sidecar listens on `127.0.0.1` by default. To read it from another machine, start it with `--host 0.0.0.0` on a network you trust; it has no authentication.
 
 Then open the dashboard with the `hw` parameter:
 ```
