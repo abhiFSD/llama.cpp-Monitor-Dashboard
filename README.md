@@ -1,6 +1,6 @@
 # ⚡ llama.cpp Monitor
 
-A single-file, real-time monitoring dashboard for [llama.cpp](https://github.com/ggerganov/llama.cpp) server. Zero dependencies — just one HTML file.
+A single-file, real-time monitoring dashboard for [llama.cpp](https://github.com/ggml-org/llama.cpp) server. Zero dependencies — just one HTML file.
 
 ![llama.cpp](https://img.shields.io/badge/llama.cpp-monitor-blue?style=flat-square)
 ![Zero Deps](https://img.shields.io/badge/dependencies-0-brightgreen)
@@ -8,10 +8,15 @@ A single-file, real-time monitoring dashboard for [llama.cpp](https://github.com
 
 > **Built for production use** — monitoring Qwen 3.5 35B on RTX 5080 at 64 tok/s across 4 parallel slots. Works with any llama.cpp model and hardware.
 
+![The dashboard with four slots: one reading a prompt, one generating, two idle](docs/screenshot.png)
+
+*Screenshot taken against the bundled `mock-server.py`, so the numbers are simulated.*
+
 ## Features
 
 - **Real-time tok/s** — per-slot and aggregate generation speed
-- **Slot monitoring** — see which slots are active, idle, or queued
+- **Slot monitoring** — see which slots are idle, reading a prompt (prefill), or generating
+- **Router mode** — works when one llama-server serves several models
 - **Live sparkline charts** — generation speed, active slots over time
 - **Completed request log** — history of finished generations with timing
 - **Server stats** — cumulative tokens, decode calls, prompt/generation time
@@ -77,11 +82,34 @@ Then open the dashboard with the `hw` parameter:
 http://localhost:8080/monitor.html?hw=http://localhost:8083
 ```
 
+### Try it without a model
+
+`mock-server.py` (standard library only) serves the dashboard with simulated slots, metrics and hardware numbers:
+
+```bash
+python3 mock-server.py
+# open http://localhost:8089/monitor.html?hw=http://localhost:8089
+
+python3 mock-server.py --router
+# behaves like router mode: open http://localhost:8089/monitor.html?model=demo-model
+```
+
+## Router mode
+
+When llama-server runs in router mode (several models behind one server), `/metrics` and `/slots` need to know which model you mean. Pass it as `model`:
+
+```
+monitor.html?server=http://localhost:8080&model=my-model-name
+```
+
+The name shows next to the title. If you leave it out, or the name is wrong, the dashboard says so and lists the models the server reports, each as a link.
+
 ## URL Parameters
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `server` | Same origin | llama.cpp server URL (e.g., `http://host:8080`) |
+| `model` | *(none)* | Model name, needed in router mode |
 | `hw` | *(none)* | Hardware metrics sidecar URL (e.g., `http://host:8083`) |
 | `slots` | Auto-detect | Number of slots (auto-detected from `/slots` endpoint) |
 | `poll` | `1000` | Polling interval in milliseconds |
@@ -97,6 +125,9 @@ monitor.html?server=http://192.168.1.50:8080
 
 # With hardware metrics
 monitor.html?server=http://192.168.1.50:8080&hw=http://192.168.1.50:8083
+
+# Router mode
+monitor.html?server=http://192.168.1.50:8080&model=my-model-name
 
 # Slower polling (every 2 seconds)
 monitor.html?poll=2000
@@ -173,16 +204,13 @@ The dashboard polls two llama.cpp endpoints:
 
 Everything runs client-side in the browser. No backend, no build step, no dependencies.
 
-## Screenshots
+## Thanks
 
-The dashboard shows:
+- [@pjsgsy](https://github.com/pjsgsy) for the router mode change (#1)
+- [@ifpig](https://github.com/ifpig) for the prefill state (#4)
+- [@higkoo](https://github.com/higkoo) for the sidecar fixes (#2, #3)
 
-1. **Top bar** — Aggregate gen tok/s, prompt tok/s, active slots, total tokens
-2. **Hardware cards** — GPU util, VRAM, CPU, RAM with live sparklines (if sidecar running)
-3. **Slot grid** — Per-slot tok/s with mini charts, progress bars for active generation
-4. **Charts** — Generation speed and active slots over time
-5. **Request log** — Completed requests with timing breakdown
-6. **Server stats** — Cumulative statistics
+Issues and pull requests are welcome.
 
 ## License
 

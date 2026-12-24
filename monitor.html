@@ -7,6 +7,9 @@ h1{font-size:16px;color:#58a6ff}
 .hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .status{font-size:11px;padding:3px 8px;border-radius:4px;background:#238636;color:#fff}
 .status.down{background:#da3633}
+.model-badge{background:#21262d;border-radius:12px;padding:2px 10px;font-size:11px;font-family:monospace;color:#e6edf3;font-weight:400;margin-left:6px}
+.notice{background:#161b22;border:1px solid #d29922;border-radius:6px;padding:10px;margin-bottom:10px;font-size:12px;line-height:1.7}
+.notice a{color:#58a6ff;font-family:monospace;margin-right:10px}
 .top{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px}
 .card{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:10px;text-align:center}
 .card .v{font-size:26px;font-weight:700;color:#58a6ff;line-height:1.2}
@@ -51,10 +54,11 @@ table td{padding:4px 6px;border-bottom:1px solid #21262d}
 @media(max-width:500px){.top{grid-template-columns:repeat(2,1fr)}.hw{grid-template-columns:1fr}}
 </style></head><body>
 <div class="hdr">
-<h1 id="title">⚡ llama.cpp Monitor</h1>
+<h1><span id="title">⚡ llama.cpp Monitor</span> <span class="model-badge" id="modelBadge" style="display:none"></span></h1>
 <div><span class="status" id="status">● Connecting...</span> <span style="color:#8b949e;font-size:11px;margin-left:8px" id="clock"></span></div>
 </div>
 
+<div class="notice" id="notice" style="display:none"></div>
 <div class="top">
 <div class="card"><div class="v g" id="genTps">--</div><div class="l">Total Gen tok/s</div><div class="sub" id="genTpsPeak">peak: -- | avg: --</div></div>
 <div class="card"><div class="v" id="promptTps">--</div><div class="l">Prompt tok/s</div><div class="sub" id="promptTpsPeak">peak: --</div></div>
@@ -123,9 +127,10 @@ table td{padding:4px 6px;border-bottom:1px solid #21262d}
 
 <script>
 // ── Configuration ──────────────────────────────────────────────
-// Override these via URL params: ?server=http://host:port&hw=http://host:8083&slots=4
+// Override these via URL params: ?server=http://host:port&model=name&hw=http://host:8083&slots=4
 const params = new URLSearchParams(location.search);
 const SERVER = params.get('server') || location.origin;   // llama.cpp server URL
+const MODEL = params.get('model') || '';                   // model name, needed in router mode
 const HW_PORT = params.get('hw') || '';                    // hw-metrics sidecar URL (optional)
 const MAX_SLOTS = parseInt(params.get('slots') || '0');    // 0 = auto-detect
 const POLL = parseInt(params.get('poll') || '1000');       // poll interval ms
@@ -133,7 +138,7 @@ const HH = 90;                                            // history length
 
 // ── State ──────────────────────────────────────────────────────
 const genHist=[],slotHist=[],gpuHist=[],vramHist=[],cpuHist=[],ramHist=[];
-let peakGen=0,peakPrompt=0,prevGenTok=0,prevPromptTok=0,requests=[];
+let peakGen=0,peakPrompt=0,requests=[];const tokWindow=[];
 let slotData={},numSlots=MAX_SLOTS,hwAvailable=false,modelInfo='';
 
 function initSlots(n){
@@ -219,14 +224,46 @@ async function updateHW(){
   }catch(e){}}
 
 // ── Main update loop ───────────────────────────────────────────
+// In router mode llama-server serves several models and /metrics and /slots
+// need to be told which one, as ?model=NAME. Without it they answer with an error.
+function api(path){return SERVER+path+(MODEL?'?model='+encodeURIComponent(MODEL):'')}
+if(MODEL){const b=document.getElementById('modelBadge');b.textContent=MODEL;b.style.display=''}
+
+let noticeShown=false;
+async function explainFailure(mr,sr){
+  if(noticeShown)return;noticeShown=true;
+  const n=document.getElementById('notice');n.textContent='';
+  const say=t=>{const d=document.createElement('div');d.textContent=t;n.appendChild(d)};
+  if(mr.status===501||sr.status===501){
+    say('The server is running, but /metrics or /slots is switched off. Start llama-server with --metrics and --slots.');
+  }else{
+    say(MODEL?'The server did not accept the model "'+MODEL+'" (HTTP '+(mr.ok?sr.status:mr.status)+').'
+             :'The server refused /metrics or /slots (HTTP '+(mr.ok?sr.status:mr.status)+'). If it runs in router mode, add &model=NAME to the address.');
+    try{
+      const r=await fetch(SERVER+'/v1/models');const d=await r.json();
+      const ids=(d.data||[]).map(m=>m.id).filter(Boolean);
+      if(ids.length){
+        const row=document.createElement('div');row.appendChild(document.createTextNode('Models on this server: '));
+        ids.forEach(id=>{const a=document.createElement('a');const q=new URLSearchParams(location.search);q.set('model',id);
+          a.href=location.pathname+'?'+q.toString();a.textContent=id;row.appendChild(a)});
+        n.appendChild(row);
+      }
+    }catch(e){}
+  }
+  n.style.display='';
+}
+
 async function update(){
   const st=document.getElementById('status');
   document.getElementById('clock').textContent=new Date().toLocaleTimeString();
   let metrics,slots;
   try{
-    const[mr,sr]=await Promise.all([fetch(SERVER+'/metrics'),fetch(SERVER+'/slots')]);
+    const[mr,sr]=await Promise.all([fetch(api('/metrics')),fetch(api('/slots'))]);
+    if(!mr.ok||!sr.ok){st.textContent=MODEL?'● Model not available':'● Needs setup';st.className='status down';explainFailure(mr,sr);return}
     metrics=await mr.text();slots=await sr.json();
+    if(!Array.isArray(slots))throw new Error('unexpected /slots reply');
     st.textContent='● Online';st.className='status';
+    if(noticeShown){noticeShown=false;document.getElementById('notice').style.display='none'}
   }catch(e){st.textContent='● Offline';st.className='status down';return}
 
   // Auto-detect slots on first successful fetch
@@ -253,6 +290,13 @@ async function update(){
   document.getElementById('promptTps').textContent=promptTps>0?promptTps.toFixed(1):'--';
   document.getElementById('promptTpsPeak').textContent='peak: '+peakPrompt.toFixed(1);
   document.getElementById('totalGenTok').textContent=Math.round(totalGen).toLocaleString();
+  // tokens added over the last minute (scaled up while the window is still filling)
+  const nowMs=Date.now();tokWindow.push([nowMs,totalGen,totalPrompt]);
+  while(tokWindow.length>1&&nowMs-tokWindow[0][0]>60000)tokWindow.shift();
+  const span=(nowMs-tokWindow[0][0])/60000;
+  const perMin=i=>span>0.05?Math.max(0,Math.round((tokWindow[tokWindow.length-1][i]-tokWindow[0][i])/span)):0;
+  document.getElementById('genRate').textContent='+'+perMin(1).toLocaleString()+'/min';
+  document.getElementById('promptRate').textContent='+'+perMin(2).toLocaleString()+'/min';
   document.getElementById('totalPromptTok').textContent=Math.round(totalPrompt).toLocaleString();
   document.getElementById('totalDecodes').textContent=Math.round(totalDec).toLocaleString();
   document.getElementById('busyAvg').textContent='busy avg: '+(totalDec>0?(busySlots/totalDec).toFixed(2):'--');
